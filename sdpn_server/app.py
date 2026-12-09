@@ -5,15 +5,20 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from urllib.parse import urlparse, parse_qs
 
 from .engine import ValidationError
 from .state import State, ConflictError
 from .demo import run as run_demo, run_custom as run_custom_demo, SCENARIOS
+from .inference import run as run_inference
 from bench.run_benchmark import run as run_benchmark
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE, DEMO = State(), State()
+LAB = State()
+LAB_ENABLED = os.getenv("SDPN_ENABLE_INFERENCE_LAB") == "1"
+LAB_SLOT = Lock()
 TOKEN = os.getenv("SDPN_API_TOKEN", "")
 ADMIN_TOKENS = {name: os.getenv(f"SDPN_ADMIN_{name.upper()}_TOKEN", "") for name in ("alice", "bob")}
 
@@ -46,6 +51,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def source(self, query):
         mode = parse_qs(query).get("mode", ["simulation"])[0]
+        if mode == "lab" and LAB_ENABLED:
+            return LAB
         if mode not in ("simulation", "gateway"):
             raise ValidationError("invalid mode")
         if mode == "gateway" and not self.authorized():
@@ -63,6 +70,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_bytes(200, (ROOT / "ui" / filename).read_bytes(), mime+"; charset=utf-8")
             if parsed.path == "/health":
                 return self.reply(200, {"status": "ok", "version": "0.1.0", "gateway_api_enabled": bool(TOKEN), "storage": "volatile_memory"})
+            if parsed.path == "/v1/lab/status":
+                return self.reply(200, {"enabled": LAB_ENABLED})
+            if parsed.path == "/v1/lab/benchmark" and LAB_ENABLED:
+                path = ROOT / "artifacts" / "live_benchmark.json"
+                if not path.is_file():
+                    return self.reply(200, {"rows": [], "available": False})
+                try:
+                    report = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    return self.reply(503, {"error": "could not read the inference experiment"})
+                return self.reply(200, report)
             if parsed.path == "/v1/scenarios":
                 return self.reply(200, [{"id": k, "label": v[0]} for k,v in SCENARIOS.items()])
             if parsed.path == "/v1/snapshot":
@@ -126,6 +144,13 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("scenario") == "custom":
                     return self.reply(200, run_custom_demo(DEMO, body))
                 return self.reply(200, run_demo(DEMO, body.get("scenario", "public")))
+            if path == "/v1/lab/run" and LAB_ENABLED:
+                if not LAB_SLOT.acquire(blocking=False):
+                    raise ConflictError("an inference run is already in progress")
+                try:
+                    return self.reply(200, run_inference(LAB, body.get("scenario")))
+                finally:
+                    LAB_SLOT.release()
             if path == "/v1/benchmark":
                 return self.reply(200, run_benchmark(
                     seed=body.get("seed", 42),
@@ -147,11 +172,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not actor:
                     raise PermissionError("distinct configured administrator token required")
                 return self.reply(200, LIVE.govern(body.get("operation"), actor))
-            if path not in ("/v1/decide", "/v1/telemetry"):
+            if path not in ("/v1/decide", "/v1/telemetry", "/v1/model-start"):
                 return self.reply(404, {"error": "not_found"})
             if not self.authorized():
                 raise PermissionError("configure SDPN_API_TOKEN and supply Bearer token")
-            result = LIVE.evaluate(body) if path == "/v1/decide" else LIVE.telemetry(body)
+            handler = {"/v1/decide": LIVE.evaluate, "/v1/telemetry": LIVE.telemetry,
+                       "/v1/model-start": LIVE.start_model}[path]
+            result = handler(body)
             self.reply(200, result)
         except (ValidationError, json.JSONDecodeError, UnicodeDecodeError) as e:
             self.reply(400, {"error": str(e)})

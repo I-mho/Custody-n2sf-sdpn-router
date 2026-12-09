@@ -59,6 +59,14 @@ class HTTPTests(unittest.TestCase):
         b=request_for('public');b['routing_context']=[]
         self.assertEqual(self.call('/v1/decide',b,app.TOKEN)[0],400)
 
+    def test_malformed_grade_returns_400(self):
+        b = request_for('public')
+        b['gateway_eval']['aggregate_grade'] = []
+        self.assertEqual(self.call('/v1/decide', b, app.TOKEN)[0], 400)
+
+    def test_custom_demo_malformed_grade_returns_400(self):
+        self.assertEqual(self.call('/v1/demo', {'scenario': 'custom', 'grade': []})[0], 400)
+
     def test_admin_uses_separate_credential(self):
         self.assertEqual(self.call('/v1/admin/gov',{'operation':'request_resume'},app.TOKEN)[0],401)
 

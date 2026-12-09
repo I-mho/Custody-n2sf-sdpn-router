@@ -16,7 +16,7 @@ SCENARIOS = {
 
 
 def request_for(name, session_id=None):
-    if name not in SCENARIOS:
+    if not isinstance(name, str) or name not in SCENARIOS:
         from .engine import ValidationError
         raise ValidationError("unknown scenario")
     _, grade, context, extra = SCENARIOS[name]
@@ -38,7 +38,7 @@ def run(state, name):
 def run_custom(state, params):
     from .engine import GRADES, ValidationError, number
     grade = params.get("grade", "O")
-    if grade not in GRADES:
+    if not isinstance(grade, str) or grade not in GRADES:
         raise ValidationError("unknown grade; accepted: C, S, O")
     sensitivity = params.get("sensitivity", "public")
     pii_policy = params.get("pii_policy", "mask")

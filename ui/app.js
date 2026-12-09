@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 let mode = 'simulation', token = '', snapshot = {requests: [], events: []}, selected = null;
 let streamController, refreshTimer, lastId = 0;
 let lastBench = null, maskLevel = 2;
+let scenarios = [];
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const fmt = (n, d = 2) => typeof n === 'number' && Number.isFinite(n) ? n.toFixed(d) : '—';
@@ -12,7 +13,7 @@ const labels = {
   'policy.inspected': '등급·정책 확인',
   'score.calculated': '점수 계산',
   'route.decided': '라우팅 결정',
-  'model.started': '모의 모델 시작',
+  'model.started': '모델 호출 시작',
   'request.completed': '처리 결과 수신',
   'enforcement.requested': '격리 집행 요청',
   'destination.suspended': '목적지 정지',
@@ -71,14 +72,25 @@ async function refresh() {
   render();
 }
 
-function detail(event) {
-  if (event.type === 'request.received') return `${event.terminal_id} · ${event.mode === 'simulation' ? '모의 입력' : '게이트웨이 입력'}`;
-  if (event.type === 'policy.inspected') return `등급 ${event.grade} · ${event.gateway_action}`;
-  if (event.type === 'score.calculated') return `결합 ${fmt(event.scores.ts_combined)} / 흐름 ${fmt(event.scores.ts_flow_baseline)}`;
-  if (event.type === 'route.decided') return `${event.decision} → ${event.target_model || '전송 없음'}`;
-  if (event.type === 'request.completed') return `${event.final_action} · ${event.routed_destination} · ${fmt(event.timings_ms?.total)} ms (${event.source === 'simulated_gateway' ? '시뮬레이터 경과시간' : '게이트웨이 보고'})`;
-  if (event.type === 'enforcement.requested') return `${event.status} · 커널 적용 미확인`;
-  return event.reason || event.destination || event.operation || event.status || '';
+function detail(event){
+  if(event.type==='request.received'){
+    const source={simulation:'모의 입력',lab_inference:'합성 실험 입력',gateway:'게이트웨이 입력'}[event.mode];
+    return `${event.terminal_id} · ${source}`;
+  }
+  if(event.type==='policy.inspected')return `등급 ${event.grade} · ${event.gateway_action}`;
+  if(event.type==='score.calculated')return `결합 ${fmt(event.scores.ts_combined)} / 흐름 ${fmt(event.scores.ts_flow_baseline)}`;
+  if(event.type==='route.decided')return `${event.decision} → ${event.target_model||'전송 없음'}`;
+  if(event.type==='model.started'){
+    const source={simulation:'모의 호출',lab_inference:'실험 모델 호출',gateway_reported:'게이트웨이 호출 시작 보고'}[event.source];
+    return `${event.destination} · ${source}`;
+  }
+  if(event.type==='request.completed'){
+    const source={simulated_gateway:'시뮬레이터',mock_gateway:'모의 게이트웨이',gateway_reported:'게이트웨이 보고',lab_inference:'실제 모델 실험'}[event.source]||'출처 미확인';
+    const tokens=event.inference?` · 입력 ${event.inference.input_tokens} / 출력 ${event.inference.output_tokens} 토큰`:'';
+    return `${event.final_action} · ${event.routed_destination} · ${fmt(event.timings_ms?.total)} ms (${source})${tokens} · ${(event.final_codes||[]).join(', ')}`;
+  }
+  if(event.type==='enforcement.requested')return `${event.status} · 커널 적용 미확인`;
+  return event.reason||event.destination||event.operation||event.status||'';
 }
 
 function renderLiveDonut(ext, intCnt, hold, blk) {
@@ -262,11 +274,20 @@ async function changeMode(next) {
   $('simulationMode').classList.toggle('selected', mode === 'simulation');
   $('gatewayMode').classList.toggle('selected', mode === 'gateway');
   $('tokenPanel').classList.toggle('hidden', mode !== 'gateway');
-  $('demoBar').classList.toggle('hidden', mode !== 'simulation');
-  $('modeHint').textContent = mode === 'simulation'
-    ? '실제 정책 계산 · 모의 AI 응답 · 메모리 격리'
-    : '인증된 게이트웨이 보고 · 실제 집행은 PEP에서 확인';
-  $('sidebarMode').textContent = mode === 'simulation' ? '모의 시연 · 격리' : '게이트웨이 연동';
+  $('labMode').classList.toggle('selected', mode === 'lab');
+  $('demoBar').classList.toggle('hidden', mode === 'gateway');
+  $('runCustomDemo').disabled = mode !== 'simulation';
+  const cases = mode === 'lab'
+    ? scenarios.filter(({id}) => ['public', 'sensitive', 'classified', 'budget'].includes(id))
+    : scenarios;
+  $('scenario').innerHTML = cases.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
+  if (mode === 'lab') $('scenario').value = 'sensitive';
+  $('modeHint').textContent = {
+    simulation: '실제 정책 계산 · 모의 AI 응답 · 메모리 격리',
+    gateway: '인증된 게이트웨이 보고 · 실제 집행은 PEP에서 확인',
+    lab: '합성 질문 · 실제 모델 호출 · 지연과 토큰 수'
+  }[mode];
+  $('sidebarMode').textContent = {simulation: '모의 시연 · 격리', gateway: '게이트웨이 연동', lab: '실제 모델 실험'}[mode];
   snapshot = {requests: [], events: []};
   render();
   try {
@@ -314,6 +335,7 @@ $('expertToggle').onchange = e => {
 
 $('simulationMode').onclick = () => changeMode('simulation');
 $('gatewayMode').onclick = () => changeMode('gateway');
+$('labMode').onclick = () => changeMode('lab');
 $('connectGateway').onclick = () => {
   token = $('apiToken').value;
   $('apiToken').value = '';
@@ -329,9 +351,13 @@ $('runDemo').onclick = async () => {
   button.disabled = true;
   $('error').classList.add('hidden');
   try {
-    const d = await api('/v1/demo', {scenario: $('scenario').value});
-    selected = d.request_id;
-    await refresh();
+    const activeMode = mode;
+    const endpoint = activeMode === 'lab' ? '/v1/lab/run' : '/v1/demo';
+    const decision = await api(endpoint, {scenario: $('scenario').value});
+    if (mode === activeMode) {
+      selected = decision.request_id;
+      await refresh();
+    }
   } catch (e) {
     error(e);
   } finally {
@@ -726,15 +752,34 @@ async function executeBenchmark(fromButton = true) {
 $('runBench').onclick = () => executeBenchmark(true);
 $('refreshH6Bench').onclick = () => executeBenchmark(true);
 
+async function showMeasuredBenchmark(){
+  const card=document.createElement('section');
+  card.className='card research';
+  card.innerHTML='<div class="card-head"><h2>실제 모델 비교 기록</h2><button>기록 불러오기</button></div><div class="table-wrap"></div>';
+  const content=card.lastElementChild;
+  const loadReport=async()=>{
+    try{
+      const report=await api('/v1/lab/benchmark');
+      if(!report.rows.length){content.textContent='실측 결과 파일을 기다리는 중입니다.';return;}
+      content.innerHTML='<table><thead><tr><th>정책</th><th>과업</th><th>목적지</th><th>상태</th><th>정답 일치</th><th>합성 식별자 잔존</th><th>지연</th><th>입력 / 출력 토큰</th></tr></thead><tbody>'+
+        report.rows.map(row=>`<tr><td>${esc(row.policy)}</td><td>${esc(row.case)}</td><td>${esc(row.destination||'—')}</td><td>${esc(row.status)}</td><td>${typeof row.exact_match==='boolean'?(row.exact_match?'일치':'불일치'):'—'}</td><td>${typeof row.synthetic_marker_present==='boolean'?(row.synthetic_marker_present?'있음':'없음'):'—'}</td><td>${row.latency_ms===undefined?'—':fmt(row.latency_ms)+' ms'}</td><td>${row.usage?`${esc(row.usage.input_tokens)} / ${esc(row.usage.output_tokens)}`:'—'}</td></tr>`).join('')+
+        '</tbody></table><p class="footnote">고정 합성 과업의 정답 일치와 실제 호출 지연입니다. 호출하지 않은 항목은 정답률에 포함하지 않습니다.</p>';
+    }catch(e){content.textContent=e.message;}
+  };
+  card.querySelector('button').onclick=loadReport;
+  $('benchTab').append(card);
+  await loadReport();
+}
+
 async function init() {
   try {
-    const scenarios = await api('/v1/scenarios');
-    $('scenario').innerHTML = scenarios.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
+    const [options, lab] = await Promise.all([api('/v1/scenarios'), api('/v1/lab/status')]);
+    scenarios = options;
+    $('labMode').classList.toggle('hidden', !lab.enabled);
+    if (lab.enabled) await showMeasuredBenchmark();
     renderTCO();
     renderRQ3Masking();
-    await refresh();
-    lastId = snapshot.last_event_id;
-    connectStream();
+    await changeMode('simulation');
   } catch (e) {
     error(e);
   }
