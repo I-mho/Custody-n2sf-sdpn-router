@@ -53,6 +53,30 @@ class PolicyTests(unittest.TestCase):
         b=request_for("public");del b["flow"]
         d=self.state.evaluate(b)
         self.assertIsNone(d["scores"]["ts_flow_baseline"])
+        self.assertEqual(d["target_model"], "int-ai-model")
+
+    def test_partial_flow_keeps_known_error_signal(self):
+        b = request_for("public")
+        b["flow"].pop("duration")
+        b["flow"].update(serror_rate=1, rerror_rate=1)
+        d = self.state.evaluate(b)
+        self.assertLess(d["scores"]["ts_combined"], .5)
+        self.assertIn("INCOMPLETE_FLOW", d["candidates"][1]["exclusions"])
+        self.assertEqual(d["target_model"], "int-ai-model")
+
+    def test_model_start_rechecks_suspension(self):
+        b = request_for("public")
+        self.state.evaluate(b)
+        self.state.suspended = True
+        with self.assertRaises(ConflictError):
+            self.state.start_model({**b, "destination": "ext-ai"})
+
+    def test_model_start_only_once(self):
+        b = request_for("sensitive")
+        self.state.evaluate(b)
+        self.state.start_model({**b, "destination": "int-ai"})
+        with self.assertRaises(ConflictError):
+            self.state.start_model({**b, "destination": "int-ai"})
 
     def test_any_hard_deny_remains_denied(self):
         b=request_for("sensitive");b["gateway_eval"].update(action="BLOCK",codes=["B-GRD","B-RSK"])
@@ -130,6 +154,12 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(n,self.state.sequence)
         t["final_codes"]=["D-DRF"]
         with self.assertRaises(ConflictError):self.state.telemetry(t)
+
+    def test_mock_telemetry_is_labeled(self):
+        b = request_for("public")
+        self.state.evaluate(b)
+        self.state.telemetry(self.telemetry(b, final_codes=["MOCK_GATEWAY"]))
+        self.assertEqual(self.state.snapshot()["requests"][0]["telemetry"]["source"], "mock_gateway")
 
     def test_route_mismatch_is_reported(self):
         b=request_for("sensitive");self.state.evaluate(b)

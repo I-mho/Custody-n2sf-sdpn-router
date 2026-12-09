@@ -82,7 +82,8 @@ class State:
                           status=result["enforcement_status"], quarantine_applied=False)
             self.requests[rid] = {"fingerprint": fingerprint, "decision": result,
                 "session_key": session_key, "terminal_id": body["terminal_id"],
-                "payload_bytes": body.get("payload_bytes", 0), "telemetry": None, "mode": mode}
+                "payload_bytes": body.get("payload_bytes", 0), "telemetry": None, "mode": mode,
+                "started": False}
             self.emit("score.calculated", rid, scores=result["scores"])
             self.emit("route.decided", rid, **result_without_id(result))
             return deepcopy(result)
@@ -104,9 +105,17 @@ class State:
             raise ValidationError("timings_ms must be object")
         for k,v in timings.items():
             number(v, k)
+        inference = body.get("inference")
+        if inference is not None:
+            if not isinstance(inference, dict) or set(inference) != {"input_tokens", "output_tokens"}:
+                raise ValidationError("inference must contain input_tokens and output_tokens")
+            for key, value in inference.items():
+                if type(value) is not int:
+                    raise ValidationError(f"{key}: integer required")
+                number(value, key)
         with self.lock:
             rid = body.get("request_id")
-            if rid not in self.requests:
+            if not isinstance(rid, str) or rid not in self.requests:
                 raise ValidationError("unknown request_id")
             row = self.requests[rid]
             if body.get("session_id") != row["session_key"][1]:
@@ -130,12 +139,44 @@ class State:
                 self.resume_requester = None
                 self.emit("destination.suspended", rid, destination="ext-ai", reason="ROUTE_MISMATCH" if mismatch else "EVIDENCE_FAILURE")
             # Store only explicitly allowed fields, never raw prompt/response.
-            clean = {k: body[k] for k in ("final_action", "final_codes", "routed_destination", "response_bytes", "timings_ms") if k in body}
+            clean = {k: body[k] for k in ("final_action", "final_codes", "routed_destination", "response_bytes", "timings_ms", "inference") if k in body}
             clean["route_mismatch"] = mismatch
-            clean["source"] = "simulated_gateway" if row["mode"] == "simulation" else "gateway_reported"
+            if row["mode"] == "lab_inference":
+                clean["source"] = "lab_inference"
+            elif row["mode"] == "simulation":
+                clean["source"] = "simulated_gateway"
+            elif "MOCK_GATEWAY" in codes or rid.startswith("mock-gateway-"):
+                clean["source"] = "mock_gateway"
+            else:
+                clean["source"] = "gateway_reported"
             row["telemetry"], row["telemetry_fingerprint"] = clean, fingerprint
             self.emit("request.completed", rid, **clean)
             return {"accepted": True, "route_mismatch": mismatch}
+
+    def start_model(self, body):
+        if body.get("contract_version") != "1.0":
+            raise ValidationError("contract_version must be 1.0")
+        rid = body.get("request_id")
+        destination = body.get("destination")
+        with self.lock:
+            if not isinstance(rid, str) or rid not in self.requests:
+                raise ValidationError("unknown request_id")
+            row = self.requests[rid]
+            if body.get("session_id") != row["session_key"][1]:
+                raise ValidationError("session_id mismatch")
+            decision = row["decision"]
+            expected = {"int-ai-model": "int-ai", "ext-ai-model": "ext-ai"}.get(decision["target_model"])
+            current_grade = self.sessions[row["session_key"]]["grade"]
+            if (expected is None or expected != destination or row["started"] or row["telemetry"]
+                or time.time() > decision["expires_at"]
+                or row["terminal_id"] in self.quarantined
+                or GRADES[current_grade] > GRADES[decision["effective_grade"]]
+                or (destination == "ext-ai" and self.suspended)):
+                raise ConflictError("model start rejected by current policy")
+            row["started"] = True
+            source = "lab_inference" if row["mode"] == "lab_inference" else "gateway_reported"
+            self.emit("model.started", rid, destination=destination, source=source)
+            return {"accepted": True}
 
     def govern(self, operation, actor):
         with self.lock:

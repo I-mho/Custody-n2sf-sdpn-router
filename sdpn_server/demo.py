@@ -16,7 +16,7 @@ SCENARIOS = {
 
 
 def request_for(name, session_id=None):
-    if name not in SCENARIOS:
+    if not isinstance(name, str) or name not in SCENARIOS:
         from .engine import ValidationError
         raise ValidationError("unknown scenario")
     _, grade, context, extra = SCENARIOS[name]

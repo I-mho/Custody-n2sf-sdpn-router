@@ -48,7 +48,7 @@
 }
 ```
 
-- `flow`는 선택. 일부 누락 시 baseline=null. 8개를 입력받지만 현재 휴리스틱은 오류율·동일서비스율·요청수만 사용합니다. 학습 모델의 8개 가중식이 아닙니다.
+- `flow`는 선택. 일부 누락 시 baseline=null이며 외부 후보를 제외합니다. 들어온 오류율·동일 서비스율·요청 수는 결합 점수에 반영합니다.
 - gateway_eval의 횟수는 **해당 요청의 증분**입니다. 누적값을 보내면 중복 집계됩니다.
 - 세션 HWM은 `(terminal_id, session_id)` 단위. 인증된 gateway가 세션 연속성을 보장해야 합니다.
 - pii_policy: local/mask/approve/block. `masking_verified`, `approval_verified`는 PEP만 제공할 수 있는 Boolean입니다. 등급 S/C를 외부 허용으로 바꾸지 않습니다.
@@ -57,6 +57,8 @@
 - 기존 계획 대비 확장: `HOLD`, `MASK_REQUIRED`, `APPROVAL_REQUIRED`, 후보 모델별 제외 이유, 비용·지연 가정. gateway가 모르는 action은 fail-closed.
 
 ## telemetry
+
+실제 모델을 호출하기 직전에 `POST /v1/model-start`로 `contract_version`, `request_id`, `session_id`, `destination`을 전송할 수 있습니다. 이 API를 사용하는 집행자는 만료·정지·격리·등급 상승·중복 호출을 409로 거부하면 모델을 호출하지 않습니다. 성공하면 타임라인에 호출 시작 보고가 기록됩니다. 이 단계는 게이트웨이 보고를 받아 확인하는 것이므로 실제 네트워크 집행 증명은 별도로 수집해야 합니다. 완료 시 알려진 토큰 사용량은 `inference: {input_tokens, output_tokens}`로 보냅니다.
 
 ```json
 {
