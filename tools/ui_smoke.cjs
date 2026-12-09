@@ -1,0 +1,39 @@
+// Optional browser verification. Install Playwright or set PLAYWRIGHT_MODULE.
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+(async()=>{
+  fs.mkdirSync('runtime',{recursive:true});
+  const browser=await chromium.launch({headless:true,channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:1600,height:1100}});
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    page.on('console',msg=>{if(msg.type()==='error'&&!msg.text().includes('favicon'))errors.push(msg.text());});
+    await page.goto((process.env.SDPN_TEST_URL||'http://127.0.0.1:8765')+'/dashboard');
+    await page.waitForFunction(()=>document.querySelector('#connection').textContent.includes('LIVE'));
+    for(const [scenario,decision] of [['public','ALLOW_EXT'],['sensitive','RESTRICT_INT'],['classified','BLOCK'],['mask','MASK_REQUIRED'],['approval','APPROVAL_REQUIRED'],['budget','RESTRICT_INT'],['latency','HOLD'],['quarantine','QUARANTINE'],['tamper','ALLOW_EXT']]){
+      await page.selectOption('#scenario',scenario);await page.click('#runDemo');
+      await page.waitForFunction(()=>!document.querySelector('#runDemo').disabled);
+      assert.equal(await page.locator('#decision').innerText(),decision,scenario);
+    }
+    await page.waitForFunction(()=>document.querySelector('#statDestination').textContent==='SUSPENDED');
+    await page.click('#requestResume');
+    await page.waitForFunction(()=>!document.querySelector('#approveResume').disabled);
+    await page.click('#approveResume');
+    await page.waitForFunction(()=>document.querySelector('#statDestination').textContent==='ACTIVE');
+    await page.selectOption('#scenario','sensitive');await page.click('#runDemo');
+    await page.waitForFunction(()=>!document.querySelector('#runDemo').disabled);
+    await page.evaluate(()=>scrollTo(0,0));
+    await page.screenshot({path:'runtime/dashboard-desktop.png',fullPage:true});
+    await page.click('[data-tab="bench"]');await page.click('#runBench');
+    await page.waitForSelector('#downloadBench');
+    assert.equal(await page.locator('#benchResults tbody tr').count(),3);
+    await page.screenshot({path:'runtime/benchmark-desktop.png',fullPage:true});
+    await page.click('[data-tab="live"]');await page.setViewportSize({width:390,height:844});
+    await page.screenshot({path:'runtime/dashboard-mobile.png',fullPage:true});
+    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
+    assert.equal(overflow,false,'mobile horizontal overflow');
+    assert.deepEqual(errors,[],'browser errors');
+    console.log(JSON.stringify({scenarios:9,governance:'passed',benchmark:'passed',mobile_overflow:overflow,browser_errors:errors}));
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});

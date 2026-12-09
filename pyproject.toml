@@ -1,0 +1,9 @@
+[project]
+name = "custody-n2sf-sdpn-router"
+version = "0.1.0"
+description = "Policy decision service, runtime observability and routing experiments"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.ruff]
+line-length = 100

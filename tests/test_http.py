@@ -1,0 +1,74 @@
+import json
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from sdpn_server import app
+from sdpn_server.demo import request_for
+from sdpn_server.state import State
+
+
+class HTTPTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.previous = app.TOKEN
+        app.TOKEN = "unit-test-api-token"
+        cls.server = ThreadingHTTPServer(("127.0.0.1",0),app.Handler)
+        cls.server.daemon_threads = True
+        cls.thread = threading.Thread(target=cls.server.serve_forever,daemon=True)
+        cls.thread.start()
+        cls.base = "http://127.0.0.1:"+str(cls.server.server_address[1])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown();cls.server.server_close();cls.thread.join()
+        app.TOKEN = cls.previous
+
+    def setUp(self):
+        app.LIVE, app.DEMO = State(), State()
+
+    def call(self,path,body=None,token=None,origin=None):
+        headers={}
+        if body is not None:headers['Content-Type']='application/json'
+        if token:headers['Authorization']='Bearer '+token
+        if origin:headers['Origin']=origin
+        r=Request(self.base+path,data=json.dumps(body).encode() if body is not None else None,headers=headers)
+        try:
+            with urlopen(r,timeout=3) as response:return response.status,json.load(response)
+        except HTTPError as e:return e.code,json.load(e)
+
+    def test_authentication_required(self):
+        self.assertEqual(self.call('/v1/decide',request_for('public'))[0],401)
+        self.assertEqual(self.call('/v1/snapshot?mode=gateway')[0],401)
+
+    def test_authenticated_decision(self):
+        status,data=self.call('/v1/decide',request_for('public'),app.TOKEN)
+        self.assertEqual(status,200);self.assertEqual(data['decision'],'ALLOW_EXT')
+
+    def test_simulation_does_not_suspend_live(self):
+        status,_=self.call('/v1/demo',{'scenario':'tamper'})
+        self.assertEqual(status,200)
+        self.assertTrue(app.DEMO.suspended);self.assertFalse(app.LIVE.suspended)
+
+    def test_cross_origin_write_rejected(self):
+        status,_=self.call('/v1/demo',{'scenario':'public'},origin='https://elsewhere.invalid')
+        self.assertEqual(status,401)
+
+    def test_malformed_context_returns_400(self):
+        b=request_for('public');b['routing_context']=[]
+        self.assertEqual(self.call('/v1/decide',b,app.TOKEN)[0],400)
+
+    def test_admin_uses_separate_credential(self):
+        self.assertEqual(self.call('/v1/admin/gov',{'operation':'request_resume'},app.TOKEN)[0],401)
+
+    def test_sse_replays_real_request_events(self):
+        b=request_for('classified');app.DEMO.evaluate(b,'simulation')
+        with urlopen(self.base+'/events/stream?mode=simulation&after=0',timeout=3) as r:
+            self.assertIn('text/event-stream',r.headers['Content-Type'])
+            self.assertEqual(r.readline().decode().strip(),'id: 1')
+            event=json.loads(r.readline().decode().removeprefix('data: '))
+            self.assertEqual(event['request_id'],b['request_id'])
+
+
+if __name__=='__main__':unittest.main()

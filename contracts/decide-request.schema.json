@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:custody:sdpn:decide-request:1.0-draft",
+  "title": "SDPN decide request (integration proposal)",
+  "type": "object",
+  "required": ["contract_version", "request_id", "session_id", "terminal_id", "gateway_eval"],
+  "properties": {
+    "contract_version": {"const": "1.0"},
+    "request_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "session_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "terminal_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "requested_model": {"type": "string"},
+    "payload_bytes": {"type": "number", "minimum": 0, "maximum": 1000000000},
+    "gateway_eval": {
+      "type": "object", "required": ["action", "aggregate_grade"],
+      "properties": {
+        "action": {"enum": ["PASS", "BLOCK", "HOLD"]},
+        "aggregate_grade": {"enum": ["C", "S", "O"]},
+        "session_floor": {"enum": ["C", "S", "O"]},
+        "codes": {"type": "array", "items": {"type": "string"}},
+        "label_mismatches": {"$ref": "#/$defs/count"},
+        "policy_risk_cnt": {"$ref": "#/$defs/count"},
+        "path_downgrade_cnt": {"$ref": "#/$defs/count"}
+      }
+    },
+    "flow": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "duration": {"$ref": "#/$defs/count"}, "src_bytes": {"$ref": "#/$defs/count"},
+        "dst_bytes": {"$ref": "#/$defs/count"}, "count": {"$ref": "#/$defs/count"},
+        "srv_count": {"$ref": "#/$defs/count"}, "serror_rate": {"$ref": "#/$defs/rate"},
+        "rerror_rate": {"$ref": "#/$defs/rate"}, "same_srv_rate": {"$ref": "#/$defs/rate"}
+      }
+    },
+    "routing_context": {
+      "type": "object",
+      "properties": {
+        "sensitivity": {"enum": ["public", "pii", "confidential"]},
+        "complexity": {"$ref": "#/$defs/rate"},
+        "max_latency_ms": {"$ref": "#/$defs/count"},
+        "max_cost_usd": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "queue_depth": {"type": "number", "minimum": 0, "maximum": 1000000},
+        "pii_policy": {"enum": ["local", "mask", "approve", "block"]},
+        "masking_verified": {"type": "boolean"}, "approval_verified": {"type": "boolean"}
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "number", "minimum": 0, "maximum": 1000000000},
+    "rate": {"type": "number", "minimum": 0, "maximum": 1}
+  }
+}
