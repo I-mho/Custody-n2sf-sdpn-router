@@ -151,5 +151,39 @@ class PolicyTests(unittest.TestCase):
         self.assertIn("answer_quality",a["not_measured"])
         self.assertEqual(a["rows"][2]["sensitive_external_requests"],0)
 
+    def test_benchmark_extended_aggregations_and_workloads(self):
+        res = benchmark(seed=42, count=120, workload="high_security", pii_policy="mask")
+        self.assertEqual(len(res["rows"]), 3)
+        self.assertEqual(res["rows"][2]["sensitive_external_requests"], 0)
+        # H5 grade x sensitivity matrix: C and S never route externally
+        matrix = {(m["grade"], m["sensitivity"]): m for m in res["grade_sensitivity_matrix"]}
+        self.assertEqual(matrix[("C", "all")]["external"], 0)
+        self.assertEqual(matrix[("C", "all")]["blocked"], matrix[("C", "all")]["total"])
+        self.assertEqual(matrix[("S", "all")]["external"], 0)
+        # H6 complexity buckets cover 5 bands
+        self.assertEqual(len(res["complexity_buckets"]), 5)
+        # RQ3 policy layer summary covers all 4 pii_policy modes with 0 unmasked external sends
+        self.assertEqual(len(res["policy_layer_summary"]), 4)
+        for item in res["policy_layer_summary"]:
+            self.assertEqual(item["external_unmasked_sent"], 0)
+        with self.assertRaises(ValidationError):
+            benchmark(workload="unknown")
+
+    def test_admin_suspend_and_two_person_resume(self):
+        self.state.govern("suspend", "alice")
+        self.assertTrue(self.state.suspended)
+        with self.assertRaises(ConflictError):
+            self.state.govern("suspend", "bob")
+        self.state.govern("request_resume", "alice")
+        self.state.govern("approve_resume", "bob")
+        self.assertFalse(self.state.suspended)
+
+    def test_custom_demo_evaluation(self):
+        from sdpn_server.demo import run_custom
+        d = run_custom(self.state, {"grade": "O", "sensitivity": "pii", "pii_policy": "mask", "complexity": 0.9})
+        self.assertEqual(d["decision"], "MASK_REQUIRED")
+        d2 = run_custom(self.state, {"grade": "S", "sensitivity": "public", "complexity": 0.95})
+        self.assertEqual(d2["target_model"], "int-ai-model")
+
 
 if __name__=="__main__":unittest.main()

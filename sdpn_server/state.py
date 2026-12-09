@@ -139,6 +139,14 @@ class State:
 
     def govern(self, operation, actor):
         with self.lock:
+            if operation == "suspend":
+                if self.suspended:
+                    raise ConflictError("destination is already suspended")
+                self.suspended = True
+                self.resume_requester = None
+                self.emit("destination.suspended", destination="ext-ai", reason="ADMIN_SUSPENDED", actor=actor)
+                self.emit("governance.updated", actor=actor, operation=operation, suspended=self.suspended)
+                return self.snapshot()
             if not self.suspended:
                 raise ConflictError("destination is not suspended")
             if operation == "request_resume":

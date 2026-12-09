@@ -70,5 +70,21 @@ class HTTPTests(unittest.TestCase):
             event=json.loads(r.readline().decode().removeprefix('data: '))
             self.assertEqual(event['request_id'],b['request_id'])
 
+    def test_benchmark_endpoint_and_custom_demo(self):
+        status, data = self.call('/v1/benchmark', {'workload': 'high_security', 'pii_policy': 'mask'})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(data['rows']), 3)
+        self.assertEqual(data['rows'][2]['sensitive_external_requests'], 0)
+        self.assertEqual(len(data['complexity_buckets']), 5)
+        self.assertEqual(len(data['policy_layer_summary']), 4)
+        bad_status, _ = self.call('/v1/benchmark', {'workload': 'invalid'})
+        self.assertEqual(bad_status, 400)
+        c_status, c_data = self.call('/v1/demo', {'scenario': 'custom', 'grade': 'S', 'sensitivity': 'public', 'complexity': 0.9})
+        self.assertEqual(c_status, 200)
+        self.assertEqual(c_data['target_model'], 'int-ai-model')
+        s_status, s_snap = self.call('/v1/demo/governance', {'operation': 'suspend', 'actor': 'demo-alice'})
+        self.assertEqual(s_status, 200)
+        self.assertTrue(s_snap['suspended'])
+
 
 if __name__=='__main__':unittest.main()

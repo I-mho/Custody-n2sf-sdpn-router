@@ -9,7 +9,7 @@ from urllib.parse import urlparse, parse_qs
 
 from .engine import ValidationError
 from .state import State, ConflictError
-from .demo import run as run_demo, SCENARIOS
+from .demo import run as run_demo, run_custom as run_custom_demo, SCENARIOS
 from bench.run_benchmark import run as run_benchmark
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -123,9 +123,19 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValidationError("JSON object required")
             path = urlparse(self.path).path
             if path == "/v1/demo":
+                if body.get("scenario") == "custom":
+                    return self.reply(200, run_custom_demo(DEMO, body))
                 return self.reply(200, run_demo(DEMO, body.get("scenario", "public")))
             if path == "/v1/benchmark":
-                return self.reply(200, run_benchmark())
+                return self.reply(200, run_benchmark(
+                    seed=body.get("seed", 42),
+                    count=body.get("count", 120),
+                    workload=body.get("workload", "balanced"),
+                    max_cost_usd=body.get("max_cost_usd", 1.0),
+                    max_latency_ms=body.get("max_latency_ms", 10000.0),
+                    queue_depth=body.get("queue_depth", 0),
+                    pii_policy=body.get("pii_policy", "local"),
+                ))
             if path == "/v1/demo/governance":
                 # Simulation identities do not authorize ANY live governance change.
                 actor = body.get("actor")
