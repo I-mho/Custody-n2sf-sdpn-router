@@ -53,6 +53,30 @@ class PolicyTests(unittest.TestCase):
         b=request_for("public");del b["flow"]
         d=self.state.evaluate(b)
         self.assertIsNone(d["scores"]["ts_flow_baseline"])
+        self.assertEqual(d["target_model"], "int-ai-model")
+
+    def test_partial_flow_keeps_known_error_signal(self):
+        b = request_for("public")
+        b["flow"].pop("duration")
+        b["flow"].update(serror_rate=1, rerror_rate=1)
+        d = self.state.evaluate(b)
+        self.assertLess(d["scores"]["ts_combined"], .5)
+        self.assertIn("INCOMPLETE_FLOW", d["candidates"][1]["exclusions"])
+        self.assertEqual(d["target_model"], "int-ai-model")
+
+    def test_model_start_rechecks_suspension(self):
+        b = request_for("public")
+        self.state.evaluate(b)
+        self.state.suspended = True
+        with self.assertRaises(ConflictError):
+            self.state.start_model({**b, "destination": "ext-ai"})
+
+    def test_model_start_only_once(self):
+        b = request_for("sensitive")
+        self.state.evaluate(b)
+        self.state.start_model({**b, "destination": "int-ai"})
+        with self.assertRaises(ConflictError):
+            self.state.start_model({**b, "destination": "int-ai"})
 
     def test_any_hard_deny_remains_denied(self):
         b=request_for("sensitive");b["gateway_eval"].update(action="BLOCK",codes=["B-GRD","B-RSK"])
@@ -131,6 +155,12 @@ class PolicyTests(unittest.TestCase):
         t["final_codes"]=["D-DRF"]
         with self.assertRaises(ConflictError):self.state.telemetry(t)
 
+    def test_mock_telemetry_is_labeled(self):
+        b = request_for("public")
+        self.state.evaluate(b)
+        self.state.telemetry(self.telemetry(b, final_codes=["MOCK_GATEWAY"]))
+        self.assertEqual(self.state.snapshot()["requests"][0]["telemetry"]["source"], "mock_gateway")
+
     def test_route_mismatch_is_reported(self):
         b=request_for("sensitive");self.state.evaluate(b)
         r=self.state.telemetry(self.telemetry(b,final_codes=["PASS"],final_action="PASS"))
@@ -150,6 +180,40 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(a["kind"],"synthetic_policy_smoke")
         self.assertIn("answer_quality",a["not_measured"])
         self.assertEqual(a["rows"][2]["sensitive_external_requests"],0)
+
+    def test_benchmark_extended_aggregations_and_workloads(self):
+        res = benchmark(seed=42, count=120, workload="high_security", pii_policy="mask")
+        self.assertEqual(len(res["rows"]), 3)
+        self.assertEqual(res["rows"][2]["sensitive_external_requests"], 0)
+        # H5 grade x sensitivity matrix: C and S never route externally
+        matrix = {(m["grade"], m["sensitivity"]): m for m in res["grade_sensitivity_matrix"]}
+        self.assertEqual(matrix[("C", "all")]["external"], 0)
+        self.assertEqual(matrix[("C", "all")]["blocked"], matrix[("C", "all")]["total"])
+        self.assertEqual(matrix[("S", "all")]["external"], 0)
+        # H6 complexity buckets cover 5 bands
+        self.assertEqual(len(res["complexity_buckets"]), 5)
+        # RQ3 policy layer summary covers all 4 pii_policy modes with 0 unmasked external sends
+        self.assertEqual(len(res["policy_layer_summary"]), 4)
+        for item in res["policy_layer_summary"]:
+            self.assertEqual(item["external_unmasked_sent"], 0)
+        with self.assertRaises(ValidationError):
+            benchmark(workload="unknown")
+
+    def test_admin_suspend_and_two_person_resume(self):
+        self.state.govern("suspend", "alice")
+        self.assertTrue(self.state.suspended)
+        with self.assertRaises(ConflictError):
+            self.state.govern("suspend", "bob")
+        self.state.govern("request_resume", "alice")
+        self.state.govern("approve_resume", "bob")
+        self.assertFalse(self.state.suspended)
+
+    def test_custom_demo_evaluation(self):
+        from sdpn_server.demo import run_custom
+        d = run_custom(self.state, {"grade": "O", "sensitivity": "pii", "pii_policy": "mask", "complexity": 0.9})
+        self.assertEqual(d["decision"], "MASK_REQUIRED")
+        d2 = run_custom(self.state, {"grade": "S", "sensitivity": "public", "complexity": 0.95})
+        self.assertEqual(d2["target_model"], "int-ai-model")
 
 
 if __name__=="__main__":unittest.main()

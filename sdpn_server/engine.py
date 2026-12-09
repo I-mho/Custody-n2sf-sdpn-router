@@ -18,7 +18,7 @@ class ValidationError(ValueError):
 def number(value, name, low=0, high=1_000_000_000):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValidationError(f"{name}: number required")
-    if not math.isfinite(value) or not low <= value <= high:
+    if not low <= value <= high or not math.isfinite(value):
         raise ValidationError(f"{name}: outside [{low}, {high}]")
     return float(value)
 
@@ -32,7 +32,8 @@ def validate(body):
     ev = body.get("gateway_eval")
     if not isinstance(ev, dict):
         raise ValidationError("gateway_eval required")
-    if ev.get("aggregate_grade") not in GRADES or ev.get("session_floor", "O") not in GRADES:
+    grades = (ev.get("aggregate_grade"), ev.get("session_floor", "O"))
+    if any(not isinstance(grade, str) or grade not in GRADES for grade in grades):
         raise ValidationError("unknown grade; accepted: C, S, O")
     if ev.get("action") not in ("PASS", "BLOCK", "HOLD"):
         raise ValidationError("gateway_eval.action must be PASS, BLOCK or HOLD")
@@ -87,13 +88,11 @@ def score(body, history):
     flow = body.get("flow", {})
     # Missing flow means unavailable, never a fabricated all-clear baseline.
     baseline = None
-    flow_penalty = 0
+    flow_penalty = min(.70, .30 * flow.get("serror_rate", 0) + .25 * flow.get("rerror_rate", 0)
+                       + .10 * (1 - flow.get("same_srv_rate", 1))
+                       + .05 * min(flow.get("count", 0) / 100, 1))
     if all(k in flow for k in FLOW_NAMES):
-        flow_penalty = min(.70, .30 * flow["serror_rate"] + .25 * flow["rerror_rate"]
-                           + .10 * (1 - flow["same_srv_rate"])
-                           + .05 * min(flow["count"] / 100, 1))
         baseline = round(1 - flow_penalty, 4)
-    ev = body["gateway_eval"]
     contributors = [
         {"feature": "flow_risk", "delta": -flow_penalty},
         {"feature": "label_mismatch_count", "delta": -min(.30, .12 * history["label_mismatches"])},
@@ -166,6 +165,8 @@ def decide(body, history, suspended=False, quarantined=False):
         reasons = []
         if profile.zone == "external" and local_only:
             reasons.append("GRADE_SENSITIVITY_OR_TRUST")
+        if profile.zone == "external" and not scores["flow_complete"]:
+            reasons.append("INCOMPLETE_FLOW")
         if profile.zone == "external" and suspended:
             reasons.append("DESTINATION_SUSPENDED")
         if latency > ctx.get("max_latency_ms", 10000):

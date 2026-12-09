@@ -1,25 +1,617 @@
 <!doctype html>
 <html lang="ko">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Custody · SDPN Control Room</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body>
-<aside><div class="brand"><span class="brandmark">C</span><div>CUSTODY<small>SDPN CONTROL ROOM</small></div></div><div class="side-label">WORKSPACE</div><button class="nav active" data-tab="live">◉ &nbsp; 실시간 라우팅</button><button class="nav" data-tab="bench">▥ &nbsp; 비교 실험</button><button class="nav" data-tab="scope">◎ &nbsp; 구현 범위</button><div class="side-bottom"><span class="dot"></span> Development · v0.1<br><small>정책 결정 / 관측 / 검증</small></div></aside>
-<main>
-<header><div><div class="eyebrow">N2SF / POLICY OBSERVABILITY</div><h1>라우팅의 이유까지, 실시간으로.</h1><p>입력 조건부터 정책 계산, 목적지 선택과 실행 결과까지 추적합니다.</p></div><div class="header-status"><span id="connection" class="pill">연결 중</span><span class="pill muted">규칙 기반 초안</span></div></header>
-<section class="toolbar"><div class="mode-switch"><button id="simulationMode" class="selected">모의 시연</button><button id="gatewayMode">게이트웨이 연동</button></div><span id="modeHint">실제 정책 계산 · 모의 AI 응답 · 메모리 격리</span><button id="export" class="ghost">관측 기록 내보내기 ↗</button></section>
-<section id="tokenPanel" class="notice hidden"><label>연동 API 토큰 <input id="apiToken" type="password" autocomplete="off" placeholder="SDPN_API_TOKEN"></label><button id="connectGateway">연결</button><span>토큰은 브라우저 메모리에만 보관합니다.</span></section>
-<div id="error" class="error hidden" role="alert"></div>
-<section id="liveTab">
-<div class="stats"><div><span>관측 요청</span><strong id="statRequests">0</strong><small>최근 100건 기준</small></div><div><span>외부 / 내부 선택</span><strong id="statRoutes">0 / 0</strong><small>라우팅 결정 기준</small></div><div><span>차단 · 보류</span><strong id="statBlocked">0</strong><small>마스킹·승인 대기 포함</small></div><div><span>외부 목적지</span><strong id="statDestination" class="status-text">ACTIVE</strong><small id="statEnforcement">커널 집행 미연동</small></div></div>
-<div class="workspace-grid">
-<section class="card topology-card"><div class="card-head"><div><span class="section-no">01</span><h2>요청의 이동 경로</h2></div><span id="requestBadge" class="pill muted">요청 대기</span></div><div class="topology" id="topology"><div class="node terminal"><span class="node-icon">▣</span><b>업무 단말</b><small id="terminalLabel">요청 출발점</small></div><div class="connector"></div><div class="node controller"><span class="node-icon">◇</span><b>SDPN Controller</b><small>등급 · 신뢰 · 처리 조건</small></div><div class="fork"><div class="route-row" id="internalRoute"><div class="route-line"></div><div class="node"><span class="node-icon">▤</span><b>내부 AI</b><small>S 상한 · 로컬 처리</small></div></div><div class="route-row" id="externalRoute"><div class="route-line"></div><div class="node"><span class="node-icon">◎</span><b>외부 AI</b><small>O 상한 · 외부 처리</small></div></div></div></div><div class="verdict"><span id="decision" class="decision">READY</span><div><b id="reason">시나리오를 실행해 보세요.</b><p id="decisionDetail">UI는 서버가 발행한 요청별 이벤트를 표시합니다.</p></div></div><div class="steps" id="steps"><span>접수</span><span>등급 확인</span><span>점수 계산</span><span>라우팅 결정</span><span>처리 결과</span></div></section>
-<section class="card score-card"><div class="card-head"><div><span class="section-no">02</span><h2>판단 근거</h2></div><span id="grade" class="pill">—</span></div><div class="score-pair"><div><span>흐름 기준 점수</span><strong id="flowScore">—</strong><small>8개 신호가 모두 있을 때</small></div><div class="accent"><span>결합 신뢰 점수</span><strong id="combinedScore">—</strong><small>학습 모델 아님 · heuristic v0.1</small></div></div><div id="contributions" class="contributions"><p class="empty">계산 결과를 기다리고 있습니다.</p></div><p class="footnote">등급은 악성 점수로 감점하지 않고, 처리 가능한 목적지를 제한합니다.</p></section>
-<section class="card candidate-card"><div class="card-head"><div><span class="section-no">03</span><h2>목적지 비교</h2></div><span class="pill muted">예상치 · 시연 가정</span></div><div class="table-wrap"><table><thead><tr><th>후보</th><th>적격 여부</th><th>예상 지연</th><th>요청 비용</th><th>효용 점수</th></tr></thead><tbody id="candidates"><tr><td colspan="5" class="empty">선택 가능한 모델과 제외 사유를 보여줍니다.</td></tr></tbody></table></div><p class="footnote">품질 대용값·모델 신뢰도·비용·지연의 가중 계산입니다. 실제 답변 품질이나 청구 금액이 아닙니다.</p></section>
-<section class="card governance-card"><div class="card-head"><div><span class="section-no">04</span><h2>집행과 운영 상태</h2></div><span id="enforcementBadge" class="pill muted">관측 대기</span></div><div class="governance-row"><span>단말 격리 요청</span><b id="quarantineCount">0건</b></div><div class="governance-row"><span>재개 요청자</span><b id="resumeRequester">—</b></div><div class="admin-controls"><button id="requestResume" class="ghost">관리자 A · 재개 요청</button><button id="approveResume" class="ghost">관리자 B · 승인</button></div><p id="govHint" class="footnote">모의 관리자 역할입니다. 실제 운영은 서로 다른 인증 토큰이 필요합니다. 격리 의도와 실제 nftables 적용은 별개입니다.</p></section>
-</div>
-<section class="card trace-card"><div class="card-head"><div><span class="section-no">05</span><h2>요청별 런타임 추적</h2></div><span class="muted-text">서버 시각 · 최신 이벤트 우선</span></div><div class="trace-layout"><div id="requestList" class="request-list"><p class="empty">아직 요청이 없습니다.</p></div><div id="timeline" class="timeline"><p class="empty">요청을 선택하면 계산부터 결과까지 확인할 수 있습니다.</p></div></div></section>
-<section id="demoBar" class="demo-bar"><div><b>실행 시나리오</b><small>모의 입력이 실제 정책 엔진을 통과합니다.</small></div><select id="scenario" aria-label="시연 시나리오"></select><button id="runDemo">시나리오 실행 <span>→</span></button></section>
-</section>
-<section id="benchTab" class="hidden"><section class="card"><div class="card-head"><div><span class="section-no">LAB</span><h2>외부 전용 · 로컬 전용 · 제안 라우팅</h2></div><button id="runBench">정책 비교 실행</button></div><div class="notice">합성 입력 120건 · Seed 42 · 실제 정책 계산. LLM 호출, 논문 M5/M6 재현, 공격 누출 성공률 측정은 포함하지 않습니다.</div><div id="benchResults" class="empty">실행 후 동일 입력에 대한 경로 선택과 노출 대용지표를 비교합니다.</div></section><section class="card research"><h2>연구 질문과 측정 준비 상태</h2><table><thead><tr><th>연구 질문</th><th>현재 관측</th><th>실험 연결 필요</th></tr></thead><tbody><tr><td>RQ1 · 보호와 효용</td><td>등급별 선택 · 민감 입력 외부 라우팅</td><td>실제 유출 성공률 · 과업별 답변 평가</td></tr><tr><td>RQ2 · 복잡도와 비용</td><td>복잡도·비용·지연·요청량 조건별 결정</td><td>실제 토큰 사용량 · 하드웨어 운영비 · TCO</td></tr><tr><td>RQ3 · 정책 계층</td><td>마스킹 요청 · 승인 대기 · 차단 분기</td><td>마스킹 수행/재검사 · 강도별 답변 유용성</td></tr></tbody></table><p class="footnote">H1–H6은 검증할 가설입니다. 합성 정책 실험의 결과로 채택 여부를 판단하지 않습니다.</p></section></section>
-<section id="scopeTab" class="hidden"><section class="card scope"><div class="eyebrow">IMPLEMENTATION BOUNDARY</div><h2>동작하는 것과 연결할 것을 분명하게.</h2><div class="scope-grid"><div><h3>이 초안에서 실행</h3><ul><li>등급·세션 최고 등급 보존</li><li>규칙 기반 점수와 후보 모델 비교</li><li>정책 결정 API / 결과 텔레메트리</li><li>SSE 재연결·요청별 이벤트 추적</li><li>목적지 정지·분리된 관리자 재개 승인</li><li>합성 입력으로 세 기준선 비교</li></ul></div><div><h3>실환경 연결 필요</h3><ul><li>기존 gateway의 호출·재평가 훅</li><li>내부/외부 LLM 실제 응답·사용량</li><li>방화벽 PEP의 적용 결과 및 검증</li><li>실제 데이터셋 기반 모델 학습</li><li>정량 품질 평가와 TCO 분석</li><li>영속 저장소·TLS·기관 인증 체계</li></ul></div></div><p class="notice">SDPN에서 착안한 정책 제어 초안입니다. 완전한 SDP 은닉 경계나 SDN 스위치 제어를 구현했다고 주장하지 않습니다. OHTTP는 이 레포의 구현 범위가 아니며 게이트웨이 전송 방식과 분리됩니다.</p></section></section>
-<footer><span>CUSTODY / N2SF SDPN ROUTER</span><span>초안 v0.1 · 원문 없는 관측 · 상태는 서버 재시작 시 초기화</span></footer>
-</main></body></html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Custody · N2SF SDPN Control Room</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body class="expert-mode">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <span class="brandmark" aria-hidden="true">C</span>
+          <div class="brand-text">
+            <strong>CUSTODY</strong>
+            <small>N2SF · SDPN LAB</small>
+          </div>
+        </div>
+        <div class="side-label">CONTROL WORKSPACE</div>
+        <nav class="side-nav" aria-label="주 메뉴">
+          <button class="nav active" data-tab="live" type="button">
+            <span class="nav-ico" aria-hidden="true">◉</span><span>통합 관제 (Home)</span>
+          </button>
+          <button class="nav" data-tab="bench" type="button">
+            <span class="nav-ico" aria-hidden="true">▤</span><span>보호·효용 검증 (RQ1)</span>
+          </button>
+          <button class="nav" data-tab="rq2" type="button">
+            <span class="nav-ico" aria-hidden="true">◈</span><span>파라미터·TCO (RQ2)</span>
+          </button>
+          <button class="nav" data-tab="rq3" type="button">
+            <span class="nav-ico" aria-hidden="true">⛨</span><span>마스킹·정책 계층 (RQ3)</span>
+          </button>
+          <button class="nav" data-tab="scope" type="button">
+            <span class="nav-ico" aria-hidden="true">◎</span><span>구현 범위 (Audit)</span>
+          </button>
+        </nav>
+
+        <div class="side-hypotheses">
+          <div class="side-label">가설 빠른 이동</div>
+          <button class="hyp-link" data-jump="bench" type="button"><b>H1·H2</b><span>보호·효용 균형</span></button>
+          <button class="hyp-link" data-jump="bench" type="button"><b>H5</b><span>등급·민감도 조절</span></button>
+          <button class="hyp-link" data-jump="rq2" type="button"><b>H3·H6</b><span>TCO·복잡도 상한</span></button>
+          <button class="hyp-link" data-jump="rq3" type="button"><b>H4</b><span>마스킹 상충곡선</span></button>
+        </div>
+      </div>
+
+      <div class="side-bottom">
+        <div class="side-status-pill">
+          <span class="dot"></span>
+          <span id="sidebarMode">모의 시연 · 격리</span>
+        </div>
+        <div class="side-meta">Development · v0.1<br><small>정책 결정 / 관측 / 검증</small></div>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-title">
+          <div class="eyebrow">N2SF / POLICY OBSERVABILITY</div>
+          <h1 id="pageTitle">라우팅의 이유까지, 실시간으로.</h1>
+          <p id="pageSub">입력 조건부터 정책 계산, 목적지 선택과 보호·효용·비용 검증까지 추적합니다.</p>
+        </div>
+        <div class="topbar-actions">
+          <div class="action-row">
+            <span id="connection" class="pill pill-live">연결 중</span>
+            <span class="pill pill-muted">규칙 기반 초안</span>
+            <label class="mode-toggle" for="expertToggle">
+              <span class="toggle-lbl" id="lblSimple">Simple</span>
+              <input id="expertToggle" type="checkbox" checked aria-label="Expert 상세 보기">
+              <span class="toggle-track" aria-hidden="true"></span>
+              <span class="toggle-lbl active" id="lblExpert">Expert</span>
+            </label>
+            <button id="suspendDest" class="btn-danger" type="button">외부 목적지 정지</button>
+          </div>
+          <div class="toolbar">
+            <div class="mode-switch">
+              <button id="simulationMode" class="selected" type="button">모의 시연</button>
+              <button id="labMode" class="hidden" type="button">실제 모델 실험</button>
+              <button id="gatewayMode" type="button">게이트웨이 연동</button>
+            </div>
+            <span id="modeHint" class="mode-hint">실제 정책 계산 · 모의 AI 응답 · 메모리 격리</span>
+            <button id="export" class="btn-outline" type="button">관측 기록 내보내기 ↗</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="content">
+        <section id="tokenPanel" class="notice hidden">
+          <label>연동 API 토큰 <input id="apiToken" type="password" autocomplete="off" placeholder="SDPN_API_TOKEN"></label>
+          <button id="connectGateway" class="btn-primary" type="button">연결</button>
+          <span>토큰은 브라우저 메모리에만 보관합니다.</span>
+        </section>
+
+        <div id="error" class="error hidden" role="alert"></div>
+
+        <!-- ==================== TAB 1: LIVE CONTROL ROOM ==================== -->
+        <section id="liveTab" class="tab-panel">
+          <div class="stats">
+            <div class="kpi-card">
+              <div class="kpi-head"><span>관측 요청</span><span class="badge badge-purple">LIVE</span></div>
+              <strong id="statRequests">0</strong>
+              <small>최근 100건 기준</small>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-head"><span>외부 / 내부 선택</span><span class="badge badge-sky">H2/H5</span></div>
+              <strong id="statRoutes">0 / 0</strong>
+              <small>라우팅 결정 기준</small>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-head"><span>차단 · 보류</span><span class="badge badge-amber">RQ3</span></div>
+              <strong id="statBlocked">0</strong>
+              <small>마스킹·승인 대기 포함</small>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-head"><span>외부 목적지</span><span class="badge badge-green" id="destStateTag">GUARD</span></div>
+              <strong id="statDestination" class="status-text">ACTIVE</strong>
+              <small id="statEnforcement">커널 집행 미연동</small>
+            </div>
+          </div>
+
+          <section id="demoBar" class="card demo-card">
+            <div class="demo-row">
+              <div class="demo-copy">
+                <span class="badge badge-purple">시연 콘솔</span>
+                <div>
+                  <b>실행 시나리오</b>
+                  <small>모의 입력이 실제 정책 엔진(engine.py)을 통과해 SSE 이벤트를 발행합니다.</small>
+                </div>
+              </div>
+              <div class="demo-controls">
+                <select id="scenario" aria-label="시연 시나리오"></select>
+                <button id="runDemo" class="btn-primary" type="button">시나리오 실행 <span>→</span></button>
+              </div>
+            </div>
+            <div class="custom-sim-row">
+              <div class="sim-field">
+                <label for="customGrade">N2SF 등급</label>
+                <select id="customGrade">
+                  <option value="O">O등급 (외부 허용)</option>
+                  <option value="S">S등급 (내부 상한)</option>
+                  <option value="C">C등급 (전면 차단)</option>
+                </select>
+              </div>
+              <div class="sim-field">
+                <label for="customSens">요청 민감도</label>
+                <select id="customSens">
+                  <option value="public">Public (일반)</option>
+                  <option value="pii">PII (개인정보)</option>
+                  <option value="confidential">Confidential (기밀)</option>
+                </select>
+              </div>
+              <div class="sim-field">
+                <label for="customPii">PII 정책 계층</label>
+                <select id="customPii">
+                  <option value="mask">Mask (마스킹 요청)</option>
+                  <option value="approve">Approve (승인 대기)</option>
+                  <option value="local">Local (내부 전환)</option>
+                  <option value="block">Block (즉시 차단)</option>
+                </select>
+              </div>
+              <div class="sim-field">
+                <label for="customComp">복잡도 <b id="customCompVal">0.85</b></label>
+                <input id="customComp" type="range" min="0" max="1" step="0.05" value="0.85">
+              </div>
+              <div class="sim-field">
+                <label for="customCost">비용 상한 <b id="customCostVal">$0.0050</b></label>
+                <input id="customCost" type="range" min="0.0002" max="0.005" step="0.0002" value="0.005">
+              </div>
+              <div class="sim-field sim-action">
+                <button id="runCustomDemo" class="btn-outline" type="button">조건 직접 실행</button>
+              </div>
+            </div>
+          </section>
+
+          <div class="grid-8-4">
+            <section class="card topology-card">
+              <div class="card-head">
+                <div><span class="section-no">01</span><h2>요청의 이동 경로</h2></div>
+                <span id="requestBadge" class="pill pill-muted">요청 대기</span>
+              </div>
+              <div class="topology" id="topology">
+                <div class="node terminal">
+                  <span class="node-icon">▣</span>
+                  <b>업무 단말</b>
+                  <small id="terminalLabel">요청 출발점</small>
+                </div>
+                <div class="connector"></div>
+                <div class="node controller">
+                  <span class="node-icon">◇</span>
+                  <b>SDPN Controller</b>
+                  <small>등급 · 신뢰 · 정책 계층</small>
+                </div>
+                <div class="fork">
+                  <div class="route-row" id="internalRoute">
+                    <div class="route-line"></div>
+                    <div class="node">
+                      <span class="node-icon">▤</span>
+                      <b>내부 AI</b>
+                      <small>S 상한 · 로컬 처리</small>
+                    </div>
+                  </div>
+                  <div class="route-row" id="externalRoute">
+                    <div class="route-line"></div>
+                    <div class="node">
+                      <span class="node-icon">◎</span>
+                      <b>외부 AI</b>
+                      <small>O 상한 · 외부 처리</small>
+                    </div>
+                  </div>
+                  <div class="route-row" id="holdRoute">
+                    <div class="route-line"></div>
+                    <div class="node">
+                      <span class="node-icon">⛨</span>
+                      <b>정책 개입</b>
+                      <small>마스킹·승인·차단</small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="verdict">
+                <span id="decision" class="decision">READY</span>
+                <div class="verdict-copy">
+                  <b id="reason">시나리오를 실행해 보세요.</b>
+                  <p id="decisionDetail">UI는 서버가 발행한 요청별 이벤트를 표시합니다.</p>
+                </div>
+              </div>
+
+              <div class="steps" id="steps">
+                <span>접수</span><span>등급 확인</span><span>점수 계산</span><span>라우팅 결정</span><span>처리 결과</span>
+              </div>
+
+              <div class="mini-chart-box">
+                <div class="mini-chart-head">
+                  <span>실시간 누적 요청별 신뢰·경로 추이</span>
+                  <small id="liveTrajHint">요청이 누적되면 결합 신뢰 추이가 표시됩니다.</small>
+                </div>
+                <div id="liveTrajectory" class="svg-wrap"></div>
+              </div>
+            </section>
+
+            <section class="card score-card">
+              <div class="card-head">
+                <div><span class="section-no">02</span><h2>판단 근거 및 라우팅 배분</h2></div>
+                <span id="grade" class="pill pill-purple">—</span>
+              </div>
+
+              <div class="donut-block">
+                <div id="liveDonut" class="donut-svg"></div>
+                <div id="liveDonutLegend" class="donut-legend">
+                  <div><i class="swatch sw-violet"></i><span>내부 AI</span><b id="legInt">0</b></div>
+                  <div><i class="swatch sw-mint"></i><span>외부 AI</span><b id="legExt">0</b></div>
+                  <div><i class="swatch sw-amber"></i><span>보류·마스킹</span><b id="legHold">0</b></div>
+                  <div><i class="swatch sw-rose"></i><span>차단·격리</span><b id="legBlk">0</b></div>
+                </div>
+              </div>
+
+              <div class="score-pair">
+                <div>
+                  <span>흐름 기준 점수</span>
+                  <strong id="flowScore">—</strong>
+                  <small>8개 신호가 모두 있을 때</small>
+                </div>
+                <div class="accent">
+                  <span>결합 신뢰 점수</span>
+                  <strong id="combinedScore">—</strong>
+                  <small>학습 모델 아님 · heuristic v0.1</small>
+                </div>
+              </div>
+
+              <div id="contributions" class="contributions expert-only">
+                <p class="empty">계산 결과를 기다리고 있습니다.</p>
+              </div>
+              <p class="footnote">등급은 악성 점수로 감점하지 않고, 처리 가능한 목적지를 제한합니다.</p>
+            </section>
+          </div>
+
+          <div class="grid-6-6">
+            <section class="card candidate-card">
+              <div class="card-head">
+                <div><span class="section-no">03</span><h2>목적지 비교</h2></div>
+                <span class="pill pill-muted">예상치 · 시연 가정</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>후보</th><th>적격 여부</th><th>예상 지연</th><th>요청 비용</th><th>효용 점수</th></tr>
+                  </thead>
+                  <tbody id="candidates">
+                    <tr><td colspan="5" class="empty">선택 가능한 모델과 제외 사유를 보여줍니다.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="footnote">품질 대용값·모델 신뢰도·비용·지연의 가중 계산입니다. 실제 답변 품질이나 청구 금액이 아닙니다.</p>
+            </section>
+
+            <section class="card governance-card">
+              <div class="card-head">
+                <div><span class="section-no">04</span><h2>집행과 운영 상태</h2></div>
+                <span id="enforcementBadge" class="pill pill-muted">관측 대기</span>
+              </div>
+              <div class="governance-row"><span>단말 격리 요청</span><b id="quarantineCount">0건</b></div>
+              <div class="governance-row"><span>재개 요청자</span><b id="resumeRequester">—</b></div>
+              <div class="admin-controls">
+                <button id="requestResume" class="btn-outline" type="button">관리자 A · 재개 요청</button>
+                <button id="approveResume" class="btn-primary" type="button">관리자 B · 승인</button>
+              </div>
+              <p id="govHint" class="footnote">모의 관리자 역할입니다. 실제 운영은 서로 다른 인증 토큰이 필요합니다. 격리 의도와 실제 nftables 적용은 별개입니다.</p>
+            </section>
+          </div>
+
+          <section class="card trace-card">
+            <div class="card-head">
+              <div><span class="section-no">05</span><h2>요청별 런타임 추적</h2></div>
+              <span class="muted-text">서버 시각 · 최신 이벤트 우선</span>
+            </div>
+            <div class="trace-layout">
+              <div id="requestList" class="request-list"><p class="empty">아직 요청이 없습니다.</p></div>
+              <div id="timeline" class="timeline"><p class="empty">요청을 선택하면 계산부터 결과까지 확인할 수 있습니다.</p></div>
+            </div>
+          </section>
+        </section>
+
+        <!-- ==================== TAB 2: RQ1 BENCHMARK LAB ==================== -->
+        <section id="benchTab" class="tab-panel hidden">
+          <div class="gate-grid" id="rq1Gates">
+            <div class="card gate-card">
+              <div class="gate-head"><h3>H1 · 정보보호 효과</h3><span class="badge badge-green">대기</span></div>
+              <div class="gate-row"><span>민감정보 외부 전송</span><b id="gateH1Bytes">—</b></div>
+              <div class="gate-row"><span>외부전용 대비 민감전송</span><b id="gateH1Diff">—</b></div>
+              <small>비교 실행 후 실계산 결과로 갱신</small>
+            </div>
+            <div class="card gate-card">
+              <div class="gate-head"><h3>H2 · 보호×효용 균형</h3><span class="badge badge-purple">대기</span></div>
+              <div class="gate-row"><span>로컬대비 품질 대용값</span><b id="gateH2Qual">—</b></div>
+              <div class="gate-row"><span>보호·효용 균형 대용점수</span><b id="gateH2Bal">—</b></div>
+              <small>품질 대용값은 시연 가정 · 실측 답변 아님</small>
+            </div>
+            <div class="card gate-card">
+              <div class="gate-head"><h3>H5 · 등급·민감도 조절</h3><span class="badge badge-sky">대기</span></div>
+              <div class="gate-row"><span>C 차단 / S 외부 송신</span><b id="gateH5Rule">—</b></div>
+              <div class="gate-row"><span>보류·차단 정책 개입</span><b id="gateH5Hold">—</b></div>
+              <small>하드 등급 경계 위반 0건 검증</small>
+            </div>
+          </div>
+
+          <section class="card">
+            <div class="card-head bench-head">
+              <div><span class="section-no">RQ1</span><h2>외부 전용 · 로컬 전용 · 제안 라우팅 비교</h2></div>
+              <div class="bench-actions">
+                <select id="benchWorkload" aria-label="비교 워크로드">
+                  <option value="balanced">표준 혼합 (O60 / S30 / C10)</option>
+                  <option value="high_security">고보안 기관 (O30 / S45 / C25)</option>
+                  <option value="high_complexity">고복잡도 분석 (O70 · 고난도)</option>
+                </select>
+                <select id="benchPiiPolicy" aria-label="PII 정책">
+                  <option value="local">PII → 내부 전환 (기본)</option>
+                  <option value="mask">PII → 마스킹 요청</option>
+                  <option value="approve">PII → 승인 대기</option>
+                  <option value="block">PII → 즉시 차단</option>
+                </select>
+                <button id="runBench" class="btn-primary" type="button">정책 비교 실행</button>
+              </div>
+            </div>
+            <div class="notice">합성 입력 120건 · Seed 42 · 실제 정책 계산. LLM 호출, 논문 M5/M6 재현, 공격 누출 성공률 측정은 포함하지 않습니다.</div>
+            <div id="benchResults" class="empty">실행 후 동일 입력에 대한 경로 선택과 노출 대용지표를 비교합니다.</div>
+          </section>
+
+          <div id="rq1Visuals" class="hidden">
+            <div class="grid-7-5">
+              <section class="card">
+                <div class="card-head">
+                  <div><span class="section-no">H1/H2</span><h2>세 정책 기준선 다차원 대용지표 비교</h2></div>
+                  <span class="pill pill-muted">0–100 정규화</span>
+                </div>
+                <div id="rq1GroupedSvg" class="svg-wrap"></div>
+              </section>
+              <section class="card">
+                <div class="card-head">
+                  <div><span class="section-no">H2</span><h2>보호 지수 × 품질 대용값 파레토 경계</h2></div>
+                  <span class="badge badge-purple">우상단 최적</span>
+                </div>
+                <div id="rq1ParetoSvg" class="svg-wrap"></div>
+              </section>
+            </div>
+
+            <section class="card">
+              <div class="card-head">
+                <div><span class="section-no">H5</span><h2>N2SF 등급 × 민감도 조건별 분기 매트릭스 (실계산)</h2></div>
+                <div class="legend-inline">
+                  <span><i class="swatch sw-mint"></i>외부 허용</span>
+                  <span><i class="swatch sw-violet"></i>내부 전환</span>
+                  <span><i class="swatch sw-amber"></i>마스킹·승인</span>
+                  <span><i class="swatch sw-rose"></i>차단</span>
+                </div>
+              </div>
+              <div id="rq1H5Matrix" class="h5-matrix"></div>
+            </section>
+          </div>
+
+          <section class="card research">
+            <div class="card-head">
+              <div><span class="section-no">PLAN</span><h2>연구 질문과 측정 준비 상태</h2></div>
+              <span class="pill pill-muted">검증 투명성</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>연구 질문</th><th>현재 관측</th><th>실험 연결 필요</th></tr></thead>
+                <tbody>
+                  <tr><td>RQ1 · 보호와 효용</td><td>등급별 선택 · 민감 입력 외부 라우팅 · H5 매트릭스</td><td>실제 유출 성공률 · 과업별 답변 평가</td></tr>
+                  <tr><td>RQ2 · 복잡도와 비용</td><td>복잡도 구간별 승격·상한 제어 · TCO 손익분기 모델</td><td>실제 토큰 사용량 · 하드웨어 운영비 · 실측 TCO</td></tr>
+                  <tr><td>RQ3 · 정책 계층</td><td>PII 4종 정책 분기 실계산 · 마스킹 상충 모델</td><td>실제 마스킹 수행/재검사 · 강도별 답변 유용성</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="footnote">H1–H6은 검증할 가설입니다. 합성 정책 실험의 결과로 채택 여부를 판단하지 않습니다.</p>
+          </section>
+        </section>
+
+        <!-- ==================== TAB 3: RQ2 PARAMETER & TCO LAB ==================== -->
+        <section id="rq2Tab" class="tab-panel hidden">
+          <div class="causal-grid">
+            <section class="card">
+              <div class="card-head">
+                <div><span class="section-no">H3/H6</span><h2>요청량 · 인프라 · 상한 파라미터</h2></div>
+                <span class="badge badge-purple">시뮬레이터</span>
+              </div>
+              <div class="seg-group" id="rq2Presets">
+                <button type="button" class="seg-btn" data-rq2p="cost">비용 절감</button>
+                <button type="button" class="seg-btn active" data-rq2p="balanced">균형 권장</button>
+                <button type="button" class="seg-btn" data-rq2p="quality">고품질 우선</button>
+              </div>
+              <div class="param-list">
+                <div class="param-item">
+                  <div class="param-head"><span>월간 요청량</span><b id="tcoVolVal">450,000건</b></div>
+                  <input id="tcoVol" type="range" min="50000" max="1500000" step="50000" value="450000">
+                </div>
+                <div class="param-item">
+                  <div class="param-head"><span>로컬 GPU 월 고정비 (가정)</span><b id="tcoInfraVal">$2,400</b></div>
+                  <input id="tcoInfra" type="range" min="800" max="6000" step="200" value="2400">
+                </div>
+                <div class="param-item">
+                  <div class="param-head"><span>제안 라우팅 외부 승격 비율</span><b id="tcoExtRatioVal">34%</b></div>
+                  <input id="tcoExtRatio" type="range" min="10" max="70" step="2" value="34">
+                </div>
+                <div class="param-item">
+                  <div class="param-head"><span>대기열 부하 (queue_depth)</span><b id="h6QueueVal">0</b></div>
+                  <input id="h6Queue" type="range" min="0" max="10" step="1" value="0">
+                </div>
+                <label class="cap-check">
+                  <span>비용·지연 상한(Cap) 제어 비교</span>
+                  <input id="h6CapToggle" type="checkbox" checked>
+                </label>
+              </div>
+              <div id="tcoFeasBanner" class="banner-green">손익분기 계산 중...</div>
+              <p class="footnote">TCO는 하드웨어·전력·운영비 고정비 가정과 API 변동비 가정을 조합한 분석 틀입니다.</p>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div><span class="section-no">FLOW</span><h2>하향식 정책 제약 흐름</h2></div>
+                <span class="pill pill-muted">engine.py 순서</span>
+              </div>
+              <div class="flow-stack">
+                <div class="flow-step"><b>L1 · N2SF 등급 경계 (Hard Gate)</b><small>C등급 전면 차단 · S등급 내부 상한 고정</small></div>
+                <div class="flow-arrow">↓</div>
+                <div class="flow-step"><b>L2 · 민감도 &amp; 정책 계층</b><small>PII 마스킹·승인·차단 · 결합신뢰 θ₁=0.70</small></div>
+                <div class="flow-arrow">↓</div>
+                <div class="flow-step active"><b>L3 · 비용·지연 상한 필터 (H6)</b><small id="flowCapDesc">max_cost_usd / max_latency_ms 초과 후보 제외</small></div>
+                <div class="flow-arrow">↓</div>
+                <div class="flow-step"><b>L4 · 효용 최적화 라우터</b><small>Q(복잡도)·신뢰도 − 비용 − 지연 최대화</small></div>
+              </div>
+              <div class="banner-purple">불변식: 비용·품질 최적화가 등급 경계를 우회 불가</div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div><span class="section-no">TCO</span><h2>월간 총소유비용(TCO) 추정 비교</h2></div>
+                <span class="badge badge-amber" id="tcoBeBadge">손익분기</span>
+              </div>
+              <div id="rq2TcoBars" class="tco-bars"></div>
+              <div id="rq2AmberNote" class="banner-amber">월간 요청량과 인프라 활용률에 따라 손익분기점이 이동합니다.</div>
+            </section>
+          </div>
+
+          <div class="grid-6-6">
+            <section class="card">
+              <div class="card-head">
+                <div><span class="section-no">H3</span><h2>요청량별 월간 TCO 손익분기 곡선</h2></div>
+                <span class="pill pill-muted">가정 모델</span>
+              </div>
+              <div id="tcoCurveSvg" class="svg-wrap"></div>
+            </section>
+            <section class="card">
+              <div class="card-head">
+                <div><span class="section-no">H6</span><h2>과업 복잡도별 품질 대용값 및 상한 제어</h2></div>
+                <button id="refreshH6Bench" class="btn-outline" type="button">엔진 재계산</button>
+              </div>
+              <div id="h6CurveSvg" class="svg-wrap"></div>
+              <p class="footnote">O등급 공개 요청을 5개 복잡도 구간으로 나눠 engine.py의 외부 승격과 상한 억제를 비교합니다.</p>
+            </section>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 4: RQ3 MASKING & POLICY LAYER ==================== -->
+        <section id="rq3Tab" class="tab-panel hidden">
+          <div class="grid-8-4">
+            <section class="card">
+              <div class="card-head">
+                <div><span class="section-no">H4</span><h2>마스킹 강도별 노출 위험 vs 응답 유용성 상충곡선</h2></div>
+                <span id="maskLevelBadge" class="badge badge-purple">Lv.2 권장 균형</span>
+              </div>
+              <div class="pill-strip" id="maskLevelStrip">
+                <button type="button" class="lvl-pill" data-lvl="0">Lv.0 없음</button>
+                <button type="button" class="lvl-pill" data-lvl="1">Lv.1 약함</button>
+                <button type="button" class="lvl-pill active" data-lvl="2">✓ Lv.2 권장 균형</button>
+                <button type="button" class="lvl-pill" data-lvl="3">Lv.3 강함</button>
+                <button type="button" class="lvl-pill" data-lvl="4">Lv.4 최대</button>
+              </div>
+              <div id="h4CurveSvg" class="svg-wrap"></div>
+              <div id="h4StatusBanner" class="banner-sky">권장 균형 구간(Lv.2): PII 노출 위험을 낮추면서 응답 유용성을 유지하는 시연 곡선입니다.</div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div><span class="section-no">METRICS</span><h2>강도별 지표 (시연 가정)</h2></div>
+                <span class="pill pill-muted">실험 연결 슬롯</span>
+              </div>
+              <div class="tile-2x2">
+                <div class="metric-tile"><span>PII 노출 위험</span><strong id="mTileRisk">6.2%</strong><small>원문(78%) 대비 ↓</small></div>
+                <div class="metric-tile"><span>응답 유용성</span><strong id="mTileUtil">89.5%</strong><small>구조 보존 치환</small></div>
+                <div class="metric-tile"><span>재검사 판정</span><strong id="mTileGate">PASS</strong><small id="mTileGateSub">외부 송신 허용</small></div>
+                <div class="metric-tile"><span>PII 비마스킹 송신</span><strong id="mTileUnmasked">0건</strong><small>엔진 실계산 기준</small></div>
+              </div>
+              <p class="footnote">마스킹 강도별 실제 응답 유용성은 실모델 평가 실험과 연동해 대체할 예정입니다.</p>
+            </section>
+          </div>
+
+          <div class="grid-6-6">
+            <section class="card">
+              <div class="card-head">
+                <div><span class="section-no">DIFF</span><h2>프롬프트 마스킹 전 / 후 예시 (합성 샘플)</h2></div>
+                <span id="diffStatusBadge" class="badge badge-green">재검사 PASS</span>
+              </div>
+              <div class="diff-box">
+                <div class="diff-label diff-raw">원본 요청 (탐지된 민감 개체 4건 · 로그 미저장)</div>
+                <p>고객 <span class="tok-raw">김민수</span>(주민번호 <span class="tok-raw">900512-1234567</span>)의 <span class="tok-raw">2026년 4분기 민원 이력</span>을 요약하고, 환불 계좌 <span class="tok-raw">110-482-991023</span> 정산 지연 사유와 법령 근거를 정리해 주세요.</p>
+              </div>
+              <div class="diff-box diff-out">
+                <div class="diff-label diff-masked">변환 출력 (<span id="diffLvlTitle">Lv.2 권장 균형</span>)</div>
+                <p id="diffOutputText"></p>
+                <small id="diffNote"></small>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <div><span class="section-no">RQ3</span><h2>정책 계층 4종 모드별 실계산 분기 (O등급 PII)</h2></div>
+                <span class="badge badge-green">엔진 실측</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>PII 정책 모드</th><th>대상 건수</th><th>실제 정책 결정 분기</th><th>비마스킹 외부 송신</th></tr></thead>
+                  <tbody id="rq3PolicyBody">
+                    <tr><td colspan="4" class="empty">비교 실험을 실행하거나 탭을 열면 엔진 실계산 결과가 표시됩니다.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p class="footnote">동일 O등급 PII 요청 집합을 engine.py의 4개 pii_policy로 평가한 실제 분기 결과입니다.</p>
+            </section>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 5: SCOPE & AUDIT ==================== -->
+        <section id="scopeTab" class="tab-panel hidden">
+          <section class="card scope">
+            <div class="eyebrow">IMPLEMENTATION BOUNDARY</div>
+            <h2>동작하는 것과 연결할 것을 분명하게.</h2>
+            <div class="scope-grid">
+              <div class="scope-box scope-live">
+                <h3>✓ 이 초안에서 실행</h3>
+                <ul>
+                  <li>등급·세션 최고 등급 보존 (C 차단 · S 내부)</li>
+                  <li>규칙 기반 점수와 후보 모델 효용 비교</li>
+                  <li>정책 결정 API / 결과 텔레메트리 / 원문 비저장</li>
+                  <li>SSE 재연결·요청별 이벤트 추적</li>
+                  <li>목적지 정지·분리된 관리자 2인 재개 승인</li>
+                  <li>합성 입력으로 세 기준선·H5 매트릭스·H6 구간·RQ3 분기 비교</li>
+                </ul>
+              </div>
+              <div class="scope-box scope-next">
+                <h3>◎ 실환경 연결 필요</h3>
+                <ul>
+                  <li>기존 gateway의 호출·재평가 훅</li>
+                  <li>내부/외부 LLM 실제 응답·토큰 사용량</li>
+                  <li>방화벽 PEP(nftables)의 적용 결과 및 검증</li>
+                  <li>실제 데이터셋 기반 모델 학습 (M5/M6)</li>
+                  <li>정량 품질 평가·마스킹 효용 측정과 실측 TCO 분석</li>
+                  <li>영속 저장소·TLS·기관 인증 체계</li>
+                </ul>
+              </div>
+            </div>
+            <p class="notice">SDPN에서 착안한 정책 제어 초안입니다. 완전한 SDP 은닉 경계나 SDN 스위치 제어를 구현했다고 주장하지 않습니다. OHTTP는 이 레포의 구현 범위가 아니며 게이트웨이 전송 방식과 분리됩니다.</p>
+          </section>
+        </section>
+
+        <footer>
+          <span>CUSTODY / N2SF SDPN ROUTER</span>
+          <span>초안 v0.1 · 원문 없는 관측 · 상태는 서버 재시작 시 초기화</span>
+        </footer>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
