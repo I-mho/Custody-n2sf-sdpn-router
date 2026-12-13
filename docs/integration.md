@@ -55,6 +55,7 @@
 - 본문 변경·마스킹·목적지 재평가 후 새 정책 요청은 **새 request_id** 사용. 동일 ID+동일 본문은 동일 결과, 다른 본문은 HTTP 409.
 - 응답 `scores.model_kind=heuristic-v0.1`, `trained=false`. M5/M6 수치로 해석하지 않습니다.
 - 기존 계획 대비 확장: `HOLD`, `MASK_REQUIRED`, `APPROVAL_REQUIRED`, 후보 모델별 제외 이유, 비용·지연 가정. gateway가 모르는 action은 fail-closed.
+- 집행 분기는 `decision`을 기준으로 합니다. `sdpn_code`는 관측용으로, `HOLD`는 `S-HLD`, `MASK_REQUIRED`는 `S-MSK`, `APPROVAL_REQUIRED`는 `S-APR`입니다. 세 상태의 `target_model`은 모두 `null`입니다. `S-ALW`는 `ALLOW_INT`와 `ALLOW_EXT`에만 사용합니다.
 
 ## telemetry
 
