@@ -7,6 +7,17 @@ from dataclasses import dataclass, asdict
 import math
 
 GRADES = {"O": 0, "S": 1, "C": 2}
+DECISION_CODES = {
+    "ALLOW_EXT": "S-ALW",
+    "ALLOW_INT": "S-ALW",
+    "RESTRICT_INT": "S-RST",
+    "BLOCK": "S-BLK",
+    "QUARANTINE": "S-QRN",
+    "HOLD": "S-HLD",
+    "HOLD_SUSPENDED": "PC02",
+    "MASK_REQUIRED": "S-MSK",
+    "APPROVAL_REQUIRED": "S-APR",
+}
 FLOW_NAMES = ("duration", "src_bytes", "dst_bytes", "count", "srv_count",
               "serror_rate", "rerror_rate", "same_srv_rate")
 
@@ -124,8 +135,7 @@ def decide(body, history, suspended=False, quarantined=False):
 
     def finish(action, reason, target=None):
         result.update(decision=action, target_model=target, reason_codes=[reason],
-                      sdpn_code={"BLOCK": "S-BLK", "QUARANTINE": "S-QRN",
-                                 "RESTRICT_INT": "S-RST", "HOLD_SUSPENDED": "PC02"}.get(action, "S-ALW"))
+                      sdpn_code=DECISION_CODES[action])
         return result
 
     if quarantined:

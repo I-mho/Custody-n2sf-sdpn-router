@@ -64,6 +64,22 @@ class HTTPTests(unittest.TestCase):
         b['gateway_eval']['aggregate_grade'] = []
         self.assertEqual(self.call('/v1/decide', b, app.TOKEN)[0], 400)
 
+    def test_decision_response_codes_match_routing_actions(self):
+        cases = (
+            ("public", "ALLOW_EXT", "S-ALW", "ext-ai-model"),
+            ("sensitive", "RESTRICT_INT", "S-RST", "int-ai-model"),
+            ("classified", "BLOCK", "S-BLK", None),
+            ("latency", "HOLD", "S-HLD", None),
+            ("mask", "MASK_REQUIRED", "S-MSK", None),
+            ("approval", "APPROVAL_REQUIRED", "S-APR", None),
+        )
+        for scenario, decision, code, target in cases:
+            with self.subTest(scenario=scenario):
+                status, body = self.call("/v1/decide", request_for(scenario), app.TOKEN)
+                self.assertEqual(status, 200)
+                self.assertEqual((body["decision"], body["sdpn_code"], body["target_model"]),
+                                 (decision, code, target))
+
     def test_custom_demo_malformed_grade_returns_400(self):
         self.assertEqual(self.call('/v1/demo', {'scenario': 'custom', 'grade': []})[0], 400)
 
